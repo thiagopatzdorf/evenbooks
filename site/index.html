@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evenbooks: open-source accounting</title>
+<meta name="description" content="Open-source double-entry accounting for small businesses: invoices, bills, bank statements, reconciliation and reports. Run it on your own machine or let your AI agent keep the books over MCP.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="{{origin}}/">
+<meta property="og:title" content="Evenbooks: open-source accounting"><meta property="og:description" content="Invoices, bills, bank statements and reports. The database itself refuses an entry that does not balance.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23155c3d'/%3E%3Cpath d='M8 8h16M16 8v10M8 22h16M8 25.5h16' stroke='white' stroke-width='2.4' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{css}}">
+</head>
+<body>
+<div id="landing">
+  <header class="top wrap"><a class="logo" href="#/"><i aria-hidden="true"></i>Evenbooks</a><nav><a href="#agents">Agents</a><a href="#selfhost">Self-host</a><a href="{{repo}}">Source</a><button class="link" data-act="signin">Open my books</button></nav></header>
+  <section class="hero"><div class="wrap split">
+    <div>
+      <h1>Open-source accounting that has to balance</h1>
+      <p class="lead">Invoices, bills, bank statements, reconciliation and reports for a small business. Run it on your own machine, or hand a key to your AI agent and let it keep the books.</p>
+      <p class="cta"><button data-act="demo">Open the demo company</button><button class="alt" data-act="start">Start my books</button></p>
+      <p class="small">No sign-up. MIT licensed. Your whole history leaves as CSV whenever you want.</p>
+    </div>
+    <form class="pad" id="pad" autocomplete="off" aria-label="Try to post an entry that does not balance">
+      <p class="padhead"><b>Try to break it</b><span>Entry no. 168</span></p>
+      <div class="padrow head"><span>Account</span><span>Debit</span><span>Credit</span></div>
+      <div class="padrow"><span>Office supplies</span><input id="p1" inputmode="decimal" value="84.20" aria-label="Office supplies, debit"><span></span></div>
+      <div class="padrow"><span>Sales tax</span><input id="p2" inputmode="decimal" value="7.47" aria-label="Sales tax, debit"><span></span></div>
+      <div class="padrow"><span>Checking</span><span></span><input id="p3" inputmode="decimal" value="91.76" aria-label="Checking, credit"></div>
+      <div class="padrow total"><span>Total</span><output id="pd"></output><output id="pc"></output></div>
+      <p id="stamp" role="status"></p>
+    </form>
+  </div></section>
+  <section class="wrap facts">
+    <div><h2>The rule lives in the database</h2><p>Debits equal credits, posted entries never change, locked months stay locked. Triggers enforce it, so a bug, a script or an agent writing straight to the file gets refused as well.</p></div>
+    <div><h2>Statements sort themselves</h2><p>Drop in the CSV, OFX or QFX your bank gives you. Lines pair up with open invoices and bills, and a payee you categorized once is recognized next time. No model, no guessing.</p></div>
+    <div><h2>Bring your history</h2><p>Export the Journal report from QuickBooks or Xero as CSV. You see every new account and any entry that does not balance before a single line is written.</p></div>
+  </section>
+  <section class="green" id="agents"><div class="wrap split">
+    <div><h2>Your agent can do the bookkeeping</h2><p>All {{ops}} operations on screen are also a REST API and an MCP server. Give an agent a <b>writer</b> key and your accountant a <b>viewer</b> key: every entry says who posted it, a retry never books twice, and nothing can be edited after the fact.</p></div>
+    <pre><code>claude mcp add --transport http evenbooks \
+  {{origin}}/mcp \
+  --header "Authorization: Bearer eb_your_key"
+
+"Import this statement, match what you can
+ and ask me about the rest."</code></pre>
+  </div></section>
+  <section class="wrap split" id="selfhost">
+    <div><h2>One process, one file</h2><p>Node 22.13 or newer and nothing else: no Docker, no database server, no packages to install. Your books are a single SQLite file you can copy to back up.</p></div>
+    <pre><code>git clone {{repo}}
+cd evenbooks
+node server.mjs</code></pre>
+  </section>
+  <section class="wrap honest"><h2>What it does not do yet</h2>
+    <ul><li>Live bank connections: you import the file</li><li>Payroll and tax filing</li><li>More than one currency in the same company</li><li>Inventory and cash-basis reports</li><li>Sending invoices by email: you print or save the PDF</li></ul>
+    <p>If you need those today, stay where you are or look at ERPNext, Odoo or Bigcapital, which are open source and cover more ground.</p></section>
+  <footer class="wrap"><p>Evenbooks keeps books. It does not give tax or legal advice. <a href="/openapi.json">API</a> · <a href="/llms.txt">llms.txt</a> · <a href="{{repo}}">Source, MIT</a></p><p>QuickBooks, Xero and the other names belong to their owners; Evenbooks is not affiliated with them.</p>{{seal}}</footer>
+</div>
+<div id="app" hidden></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="wrap">Evenbooks needs JavaScript. The API works without it: <a href="/openapi.json">/openapi.json</a></p></noscript>
+<script type="module" src="{{js}}"></script>
+</body>
+</html>

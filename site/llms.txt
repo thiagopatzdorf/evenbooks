@@ -1,0 +1,11 @@
+# Evenbooks
+> Open-source (MIT) double-entry accounting for small businesses, with REST and MCP. Source: {{repo}}
+
+- MCP: POST {{origin}}/mcp with `Authorization: Bearer eb_...` (or {{origin}}/mcp/<key>). Without a key, only company_create is available.
+- REST: POST {{origin}}/api/v1/<operation>, JSON body. Full list: {{origin}}/openapi.json
+- Open books: company_create {"name": "Acme"} returns the owner key once. Give it to the person to save; there is no recovery. {"demo": true} creates sample books, deleted after 7 days.
+- Money is text in the company currency: "1234.50". Dates are YYYY-MM-DD.
+- Send request_id on writes: repeating the call never books twice.
+- Posted entries are immutable. Fix a mistake with journal_reverse, document_void or payment_void.
+- Monthly routine: bank_import, bank_list (each line may carry a suggestion), bank_match or bank_categorize, bank_reconcile, report_profit_and_loss, then company_update with locked_through.
+- Not available: live bank feeds, payroll, tax filing, multi-currency, inventory, cash basis.

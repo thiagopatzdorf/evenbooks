@@ -1,0 +1,10 @@
+{
+  "name": "evenbooks",
+  "version": "0.1.0",
+  "description": "Open-source double-entry accounting with REST and MCP",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node server.mjs", "build": "node build.mjs", "test": "node build.mjs --check && node --test tests/*.test.mjs" }
+}
