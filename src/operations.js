@@ -7,6 +7,7 @@ import * as B from './bank.js';
 import * as R from './reports.js';
 import * as M from './migrate.js';
 import * as C from './company.js';
+import * as P from './people.js';
 
 const S = (description, x = {}) => ({ type: 'string', description, ...x }), E = (values, description) => S(description, { enum: values }), DATE = (t = 'YYYY-MM-DD') => S(t), MONEY = (t) => S(`${t} (text, like "1234.50")`), BOOL = (description) => ({ type: 'boolean', description });
 const obj = (properties, required = []) => ({ type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false });
@@ -24,6 +25,9 @@ export const OPERATIONS = {
   key_create: { role: 'owner', does: 'A new key for a person or an agent: viewer only reads, writer posts, owner does everything. The name appears on every entry it posts.', input: obj({ name: S('who will use it, like "Accountant"'), role: E(['viewer', 'writer', 'owner'], 'role') }, ['name', 'role']), run: C.keyCreate },
   key_list: { role: 'owner', read: true, does: 'Who has access. Keys themselves are never shown again.', input: obj({}), run: C.keyList },
   key_revoke: { role: 'owner', destructive: true, does: 'Cut the access of a key.', input: obj({ id: S('id from key_list') }, ['id']), run: C.keyRevoke },
+  person_add: { role: 'owner', does: 'Let someone in with their own Google account: they sign in with this email and the books are there. No message is sent; tell the person yourself. Adding the same email again changes the role.', input: obj({ email: S('the email of their Google account'), role: E(['viewer', 'writer', 'owner'], 'role') }, ['email', 'role']), run: P.personAdd },
+  person_list: { role: 'owner', read: true, does: 'People who get in with Google, and who was invited but has not signed in yet.', input: obj({}), run: P.personList },
+  person_remove: { role: 'owner', destructive: true, does: 'Cut the access of a person.', input: obj({ id: S('id from person_list') }, ['id']), run: P.personRemove },
   overview: { read: true, does: 'Start here: cash, bank accounts with lines to review, who owes, what is owed, and 12 months of income and expenses.', input: obj({}), run: R.overview },
   account_list: { read: true, does: 'Chart of accounts.', input: obj({}), run: async (c) => ({ accounts: (await L.accountsOf(c)).map((a) => ({ code: a.code, name: a.name, type: a.type, ...(a.detail ? { detail: a.detail } : {}), ...(a.archived ? { archived: true } : {}) })) }) },
   account_create: { does: 'Add an account.', input: obj({ code: S('like 6410'), name: S('name'), type: E(L.TYPES, 'type'), detail: E(['', 'bank', 'credit_card', 'cogs', 'fixed'], 'bank and credit_card accept statements; cogs goes above gross profit') }, ['code', 'name', 'type']), run: L.accountCreate },
@@ -81,7 +85,7 @@ export async function call(env, name, key, args, d) {
     const odd = Object.keys(a).find((k) => !Object.hasOwn(op.input.properties, k));
     if (odd) refuse('argument', `unknown argument "${odd}"; ${name} takes: ${Object.keys(op.input.properties).join(', ') || 'nothing'}`);
     if (op.public) return { status: 201, body: await op.run(env, a, d) };
-    c = await C.auth(env, key, d.now);
+    c = await C.auth(env, key, d.now, d.person);
     if (!c) refuse('key', 'send a valid key: Authorization: Bearer eb_... (company_create gives you one)', 401);
     const need = op.role || (op.read ? 'viewer' : 'writer');
     if (RANK[c.key.role] < RANK[need]) refuse('role', `this key is ${c.key.role} and ${name} needs ${need}`, 403);

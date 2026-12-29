@@ -13,6 +13,17 @@ CREATE TABLE IF NOT EXISTS keys (hash TEXT PRIMARY KEY, id TEXT NOT NULL, org TE
 
 CREATE INDEX IF NOT EXISTS keys_org ON keys (org);
 
+-- People who sign in with Google. A row starts as an invitation (email only) and is bound to the Google account id on the first
+-- sign-in, so a recycled address does not inherit the books. One person has many companies; one company has many people.
+CREATE TABLE IF NOT EXISTS people (org TEXT NOT NULL REFERENCES orgs (id), id TEXT NOT NULL, email TEXT NOT NULL, sub TEXT, name TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL CHECK (role IN ('owner','writer','viewer')), created INTEGER NOT NULL, PRIMARY KEY (org, id)) WITHOUT ROWID;
+
+CREATE UNIQUE INDEX IF NOT EXISTS people_email ON people (org, email);
+
+CREATE UNIQUE INDEX IF NOT EXISTS people_sub ON people (sub, org) WHERE sub IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS people_invited ON people (email) WHERE sub IS NULL;
+
 CREATE TABLE IF NOT EXISTS accounts (org TEXT NOT NULL REFERENCES orgs (id), code TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
   type TEXT NOT NULL CHECK (type IN ('asset','liability','equity','income','expense')), detail TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (org, code)) WITHOUT ROWID;

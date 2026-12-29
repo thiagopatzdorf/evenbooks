@@ -9,6 +9,7 @@ p{margin:.6em 0}a{color:var(--go)}code,pre{font:14px/1.6 ui-monospace,SFMono-Reg
 button,.btn{font:inherit;font-weight:600;min-height:44px;padding:9px 18px;border-radius:8px;border:1px solid var(--go);background:var(--go);color:var(--goink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
 button:hover{filter:brightness(1.08)}button:disabled{opacity:.5;cursor:default}
 button.alt,.btn.alt{background:transparent;color:var(--go)}button.link{background:none;border:0;color:var(--go);padding:0 4px;min-height:44px}button.danger{background:transparent;color:var(--red);border-color:var(--red)}
+button.google{background:#fff;color:#1f1f1f;border-color:#747775}p button.link{min-height:0;padding:0;font-size:inherit;text-decoration:underline}
 button.sm{min-height:36px;padding:4px 12px;font-size:14px}
 :focus-visible{outline:3px solid var(--out);outline-offset:2px}
 input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 11px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);color:var(--ink)}

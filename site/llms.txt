@@ -4,6 +4,7 @@
 - MCP: POST {{origin}}/mcp with `Authorization: Bearer eb_...` (or {{origin}}/mcp/<key>). Without a key, only company_create is available.
 - REST: POST {{origin}}/api/v1/<operation>, JSON body. Full list: {{origin}}/openapi.json
 - Open books: company_create {"name": "Acme"} returns the owner key once. Give it to the person to save; there is no recovery. {"demo": true} creates sample books, deleted after 7 days.
+- People sign in with Google on the page. An owner lets someone in with person_add {"email", "role"}; agents keep using keys.
 - Money is text in the company currency: "1234.50". Dates are YYYY-MM-DD.
 - Send request_id on writes: repeating the call never books twice.
 - Posted entries are immutable. Fix a mistake with journal_reverse, document_void or payment_void.

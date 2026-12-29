@@ -8,10 +8,12 @@ const put = (el, h) => { el.innerHTML = esc(h); return el; };
 const local = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 const store = { get all() { try { return JSON.parse(localStorage.getItem('evenbooks') || '[]'); } catch { return []; } }, set all(v) { localStorage.setItem('evenbooks', JSON.stringify(v)); } };
-let key = null, org = null, role = 'viewer', accounts = [];
+// key: what opens the current books, either a key (eb_…) or, for someone signed in with Google, the company id (co_…)
+let me = { google: true }, key = null, org = null, role = 'viewer', accounts = [];
 async function op(name, args = {}, k = key) {
   let r, b;
-  try { r = await fetch(`/api/v1/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(k ? { authorization: `Bearer ${k}` } : {}) }, body: JSON.stringify(args) }); b = await r.json(); } catch { throw Object.assign(new Error('Could not reach the server. Check the connection and try again.'), { code: 'network' }); }
+  try { r = await fetch(`/api/v1/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(!k ? {} : k.startsWith('eb_') ? { authorization: `Bearer ${k}` } : { 'x-evenbooks-company': k }) }, body: JSON.stringify(args) }); b = await r.json(); } catch { throw Object.assign(new Error('Could not reach the server. Check the connection and try again.'), { code: 'network' }); }
+  if (b.error === 'session') { me = { google: true }; if (k === key) key = null; }
   if (!r.ok) throw Object.assign(new Error(b.message ? b.message[0].toUpperCase() + b.message.slice(1) : 'Something failed'), { code: b.error, body: b });
   return b;
 }
@@ -34,6 +36,7 @@ const PAGES = {
     const o = await op('overview'), todo = o.banks.filter((b) => b.to_review);
     const F = (d, what, href) => html`<a href="${href}"><span>${what}</span><b>${big(d.total)}</b><span class="${d.overdue ? 'bad' : ''}">${d.overdue ? `${d.overdue} overdue, ${money(d.overdue_total)}` : d.open ? `${d.open} open, none late` : 'Nothing open'}</span></a>`;
     return [html`${head(o.company.name, canWrite() && html`<a class="btn" href="#/invoices/new">New invoice</a><a class="btn alt" href="#/bills/new">New bill</a>`)}
+      ${byKey() && me.google && role === 'owner' && !org.demo && html`<div class="note"><span>Only a key opens these books. Lose it and they are gone.</span><button class="link" data-act="keep">Keep them in my Google account</button></div>`}
       <div class="figs"><div><span>Cash in bank accounts</span><b>${big(o.cash)}</b></div>${F(o.owed_to_you, 'Owed to you', '#/invoices')}${F(o.you_owe, 'You owe', '#/bills')}</div>
       ${todo.map((b) => html`<div class="note"><span><b>${b.to_review} ${b.to_review === 1 ? 'transaction' : 'transactions'}</b> to review in ${b.name}.</span><a href="#/bank/${b.code}">Review them</a></div>`)}
       <h2>Income and expenses, last 12 months</h2><div class="chart" id="chart"></div>
@@ -75,16 +78,17 @@ const PAGES = {
     return [html`${head('Accounts', canWrite() && html`<button data-act="newacc">New account</button>`)}<div class="tbl"><table><thead><tr><th>Code</th><th>Name</th><th class="n">Balance</th></tr></thead><tbody>${['asset', 'liability', 'equity', 'income', 'expense'].map((ty) => html`<tr class="h"><td colspan="3">${{ asset: 'Assets', liability: 'Liabilities', equity: 'Equity', income: 'Income', expense: 'Expenses' }[ty]}</td></tr>${accounts.filter((a) => a.type === ty && !a.archived).map((a) => { const x = at.get(a.code), v = x ? x.debit || `-${x.credit}` : null, f = v && ['liability', 'equity', 'income'].includes(ty) ? (v[0] === '-' ? v.slice(1) : `-${v}`) : v; return html`<tr data-go="#/reports/ledger/${a.code}"><td><a href="#/reports/ledger/${a.code}">${a.code}</a></td><td>${a.name}</td><td class="n">${money(f)}</td></tr>`; })}`)}</tbody></table></div>`];
   },
   async settings() {
-    const [c, tax, keys] = await Promise.all([op('company_get'), op('tax_list'), role === 'owner' ? op('key_list') : { keys: [] }]), own = role === 'owner';
+    const own = role === 'owner', [c, tax, keys, people] = await Promise.all([op('company_get'), op('tax_list'), own ? op('key_list') : { keys: [] }, own && me.google ? op('person_list') : { people: [] }]), can = { owner: 'does everything', writer: 'reads and posts', viewer: 'only reads' };
     return [html`${head('Settings')}
-      ${own && html`<section class="sec"><h2>Who has access</h2><p>One key per person or agent. A viewer only reads, a writer posts, an owner does everything.</p><div class="tbl"><table><tbody>${keys.keys.map((k) => html`<tr><td>${k.name}</td><td>${k.role}</td><td class="n">${k.this_one ? 'this browser' : html`<button class="link" data-act="revoke" data-id="${k.id}" data-name="${k.name}">Revoke</button>`}</td></tr>`)}</tbody></table></div><p><button class="alt" data-act="newkey">Create a key</button></p></section>`}
+      ${own && me.google && html`<section class="sec"><h2>People</h2><p>They sign in with their own Google account and the books are there.</p>${people.people.length ? html`<div class="tbl"><table><tbody>${people.people.map((p) => html`<tr><td>${p.name || p.email}${p.name ? html`<br><span class="small">${p.email}</span>` : ''}</td><td>${can[p.role]}${p.signed_in ? '' : html`<br><span class="small">Has not signed in yet</span>`}</td><td class="n">${p.you ? 'you' : html`<button class="link" data-act="unperson" data-id="${p.id}" data-name="${p.name || p.email}">Remove</button>`}</td></tr>`)}</tbody></table></div>` : ''}<p><button class="alt" data-act="newperson">Add a person</button></p></section>`}
+      ${own && html`<section class="sec"><h2>${me.google ? 'Keys for agents' : 'Who has access'}</h2><p>One key per ${me.google ? '' : 'person or '}agent. A viewer only reads, a writer posts, an owner does everything.</p><div class="tbl"><table><tbody>${keys.keys.map((k) => html`<tr><td>${k.name}</td><td>${k.role}</td><td class="n">${k.this_one ? 'this browser' : html`<button class="link" data-act="revoke" data-id="${k.id}" data-name="${k.name}">Revoke</button>`}</td></tr>`)}</tbody></table></div><p><button class="alt" data-act="newkey">Create a key</button></p></section>`}
       <section class="sec"><h2>Connect an AI agent</h2><p>MCP address: <code>${location.origin}/mcp</code>, with the key as a bearer token. For an app that only takes an address, use <code>${location.origin}/mcp/your_key</code> and treat it as a password.</p></section>
       ${own && html`<section class="sec"><h2>Lock the books</h2><p>Nothing can be posted on or before this date. Do it after you close a month or file taxes.</p><form id="lock" class="bar"><label>Locked through<input type="date" name="d" value="${c.company.locked_through || ''}"></label><button class="alt">Save</button></form></section>`}
       <section class="sec"><h2>Taxes</h2>${tax.taxes.length ? html`<div class="tbl"><table><tbody>${tax.taxes.map((t) => html`<tr><td>${t.code}</td><td>${t.name}</td><td class="n">${t.percent}%</td></tr>`)}</tbody></table></div>` : html`<p>No tax rates yet.</p>`}${canWrite() && html`<p><button class="alt" data-act="newtax">Add a rate</button></p>`}</section>
       ${own && html`<section class="sec"><h2>Bring your history</h2><p>In QuickBooks, open Reports, Journal, choose all dates and export to CSV (if it gives you Excel, save it as CSV). In Xero, export the Journal report. You will see what comes in before anything is saved.</p><button class="alt" data-act="pickjournal">Choose the CSV</button><input type="file" id="jfile" accept=".csv,.txt" hidden></section>`}
       <section class="sec"><h2>Take everything out</h2><p>Plain CSV. The journal file can be imported back into Evenbooks.</p><div class="acts">${['journal', 'documents', 'bank_lines', 'accounts', 'contacts'].map((w) => html`<button class="alt sm" data-act="export" data-what="${w}">${{ journal: 'Journal', documents: 'Invoices and bills', bank_lines: 'Bank lines', accounts: 'Accounts', contacts: 'Contacts' }[w]}</button>`)}</div></section>
       <section class="sec"><h2>Check the books</h2><p>Adds up every line again from zero and compares with the reports.</p><button class="alt" data-act="integrity">Run the check</button></section>
-      <section class="sec"><h2>This browser</h2><p>The key is saved here so you do not have to paste it again.</p><div class="acts"><button class="alt" data-act="showkey">Show my key</button><button class="alt" data-act="leave">Forget it on this browser</button>${own && html`<button class="danger" data-act="wipe">Delete the company</button>`}</div></section>`, () => {
+      <section class="sec"><h2>${byKey() ? 'This browser' : 'Your account'}</h2><p>${byKey() ? 'The key is saved here so you do not have to paste it again.' : `Signed in as ${me.person?.email}.`}</p><div class="acts"><button class="alt" data-act="signin">Switch company</button>${byKey() ? html`${own && me.google ? html`<button class="alt" data-act="keep">Keep these books in my Google account</button>` : ''}<button class="alt" data-act="showkey">Show my key</button><button class="alt" data-act="leave">Forget it on this browser</button>` : html`<button class="alt" data-act="out">Sign out</button>`}${own && html`<button class="danger" data-act="wipe">Delete the company</button>`}</div></section>`, () => {
       const f = $('#lock'); if (f) f.onsubmit = (e) => { e.preventDefault(); act(async () => { await op('company_update', { locked_through: f.d.value }); toast(f.d.value ? `Locked through ${day(f.d.value)}` : 'Books unlocked'); }); };
       const j = $('#jfile'); if (j) j.onchange = async () => { const t = await j.files[0].text(); j.value = ''; act(() => importJournal(t)); };
     }];
@@ -190,12 +194,24 @@ async function importJournal(content, x = {}) {
 }
 
 const ACTS = {
-  demo: async () => { toast('Setting up a sample company…'); const r = await op('company_create', { demo: true }, null); remember(r); await enter(r.key); location.hash = '#/home'; },
-  start: async () => { const v = await ask('Start your books', html`<label>Company name<input name="name" required maxlength="120"></label><label>Currency<input name="currency" value="USD" pattern="[A-Za-z]{3}" required maxlength="3"></label><label>Fiscal year starts in<select name="m">${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => html`<option value="${i + 1}">${m}</option>`)}</select></label>`, 'Create'); if (!v) return; const r = await op('company_create', { name: v.name, currency: v.currency, fiscal_year_start_month: Number(v.m) }, null); remember(r); await enter(r.key); location.hash = '#/home'; await showKey(r.key, `Your key to ${r.company.name}`, 'Save this key now. It is the only way into these books from another browser, and nobody can recover it for you.'); },
-  signin: async () => { const l = store.all, v = await ask('Open my books', html`${l.length ? html`<label>Saved on this browser<select name="k">${l.map((x) => html`<option value="${x.key}">${x.name}</option>`)}<option value="">Another key</option></select></label>` : ''}<label>Key<input name="n" type="password" autocomplete="off" placeholder="eb_…"></label>`, 'Open'); if (!v) return; const k = v.n.trim() || v.k; if (!k) return; await enter(k); remember({ key: k, company: org }); location.hash = '#/home'; },
+  demo: async () => { toast('Setting up a sample company…'); await opened(await op('company_create', { demo: true }, me.person ? 'new' : null)); },
+  google: () => { sessionStorage.setItem('after', 'in'); location.href = '/auth/google'; },
+  out: async () => { await fetch('/auth/out', { method: 'POST' }); me = { google: true }; key = null; location.hash = ''; render(); toast('Signed out'); },
+  startkey: async () => { const v = await ask('Start your books', html`<label>Company name<input name="name" required maxlength="120"></label><label>Currency<input name="currency" value="USD" pattern="[A-Za-z]{3}" required maxlength="3"></label><label>Fiscal year starts in<select name="m">${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => html`<option value="${i + 1}">${m}</option>`)}</select></label>`, 'Create'); if (!v) return; const r = await op('company_create', { name: v.name, currency: v.currency, fiscal_year_start_month: Number(v.m) }, me.person ? 'new' : null); await opened(r); if (r.key) await showKey(r.key, `Your key to ${r.company.name}`, 'Save this key now. It is the only way into these books from another browser, and nobody can recover it for you.'); },
+  signin: async () => {
+    const mine = me.companies || [], saved = store.all, first = me.person && !mine.length && !saved.length;
+    if (first) return ACTS.startkey();
+    if (me.person && !org && mine.length === 1 && !saved.length) { await enter(mine[0].id); location.hash = '#/home'; return undefined; }
+    const v = await ask('Open books', html`${mine.length || saved.length ? html`<label>Company<select name="k">${mine.map((c) => html`<option value="${c.id}" ${c.id === key ? new Raw('selected') : ''}>${c.name}</option>`)}${saved.map((x) => html`<option value="${x.key}" ${x.key === key ? new Raw('selected') : ''}>${x.name} (key on this browser)</option>`)}${me.person ? html`<option value="new">Start a new company</option>` : ''}</select></label>` : ''}<label>${mine.length || saved.length ? 'Or paste a key' : 'Key'}<input name="n" type="password" autocomplete="off" placeholder="eb_…"></label>`, 'Open');
+    if (!v) return undefined; const k = v.n.trim() || v.k; if (!k) return undefined; if (k === 'new') return ACTS.startkey();
+    await enter(k); if (byKey()) remember({ key: k, company: org }); await go('#/home'); return undefined;
+  },
+  keep: async () => { if (!me.person) { sessionStorage.setItem('after', key); location.href = '/auth/google'; return; } await keep(key); },
+  newperson: async () => { const v = await ask('Add a person', html`<label>Email of their Google account<input name="email" type="email" required maxlength="250" autocomplete="off"></label><label>They can<select name="role"><option value="viewer">Read everything</option><option value="writer">Read and post</option><option value="owner">Do everything, including delete</option></select></label><p class="small">No email goes out. Send them ${location.host} yourself.</p>`, 'Add'); if (v) { await op('person_add', v); render(); } },
+  unperson: async (b) => { if (await ask(`Remove ${b.dataset.name}?`, html`<p>They lose access at once. What they posted stays.</p>`, 'Remove', true)) { await op('person_remove', { id: b.dataset.id }); render(); } },
   leave: async () => { if (!await ask('Forget the key on this browser?', html`<p>The books stay on the server, but without a copy of the key nobody gets back in.</p>`, 'Forget it', true)) return; store.all = store.all.filter((x) => x.key !== key); key = null; location.hash = ''; render(); },
   showkey: () => showKey(key, `Your key to ${org.name}`, 'Whoever has it can do what you can.'),
-  wipe: async () => { const v = await ask('Delete the company?', html`<p>Every entry, invoice and statement goes away for good. Export first. To confirm, type <b>${org.name}</b>.</p><label>Company name<input name="c" autocomplete="off"></label>`, 'Delete everything', true); if (!v) return; await op('company_delete', { confirm: v.c }); store.all = store.all.filter((x) => x.key !== key); key = null; location.hash = ''; render(); toast('Company deleted'); },
+  wipe: async () => { const v = await ask('Delete the company?', html`<p>Every entry, invoice and statement goes away for good. Export first. To confirm, type <b>${org.name}</b>.</p><label>Company name<input name="c" autocomplete="off"></label>`, 'Delete everything', true); if (!v) return; await op('company_delete', { confirm: v.c }); store.all = store.all.filter((x) => x.key !== key); await loadMe(); key = null; location.hash = ''; render(); toast('Company deleted'); },
   addrow: () => { const t = document.createElement('tbody'); put(t, $('#je') ? jeRow() : docRow()); $('#rows').append(t.firstElementChild); },
   print: () => window.print(),
   more: async (b) => { const r = await op(page.name, { ...page.args, cursor: b.dataset.cursor }), t = document.createElement('tbody'); put(t, page.rows(r)); $('#list').append(...t.children); if (r.next_cursor) b.dataset.cursor = r.next_cursor; else b.remove(); },
@@ -218,14 +234,25 @@ const ACTS = {
   integrity: async () => { const r = await op('integrity_check'); toast(r.ok ? `${r.entries} entries checked. Everything adds up.` : 'Something does not match. Export your data and report it.', !r.ok); },
 };
 const gone = (b) => { const r = b.closest('tr'), t = r.parentElement; r.remove(); if (!t.children.length) render(); };
+/** Goes to a page and waits until it changed: a page change closes any open dialog, so one opened before it would vanish (the new key did). */
+const go = async (h) => { if (location.hash === h) { render(); return; } await new Promise((ok) => { addEventListener('hashchange', ok, { once: true }); location.hash = h; }); };
+const byKey = () => Boolean(key?.startsWith('eb_'));
+async function loadMe() { try { const r = await fetch('/api/me', { cache: 'no-store' }); if (r.ok) me = await r.json(); } catch { /* offline: the page still opens with a saved key */ } }
+/** Straight into a company that was just created, by key or in the account. */
+async function opened(r) { if (r.key) remember(r); else await loadMe(); await enter(r.key || r.company.id); await go('#/home'); }
+/** Puts books that only a key opened into the Google account of who holds the owner key. */
+async function keep(k) {
+  const r = await fetch('/api/me/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: k }) }), b = await r.json(); if (!r.ok) throw new Error(b.message);
+  store.all = store.all.filter((x) => x.key !== k); await loadMe(); await enter(b.company.id); await go('#/home'); toast(`${b.company.name} is in your Google account now`);
+}
 const remember = (r) => { store.all = [{ key: r.key, name: r.company.name }, ...store.all.filter((x) => x.key !== r.key)].slice(0, 20); };
-async function enter(k) { const [c, a] = await Promise.all([op('company_get', {}, k), op('account_list', {}, k)]); key = k; org = c.company; role = c.key.role; accounts = a.accounts; }
+async function enter(k) { const [c, a] = await Promise.all([op('company_get', {}, k), op('account_list', {}, k)]); key = k; org = c.company; role = c.key.role; accounts = a.accounts; localStorage.setItem('evenbooks-last', k.startsWith('co_') ? k : ''); }
 
 let turn = 0, shown = '';
 async function render() {
   const mine = ++turn, m = location.hash.match(/^#\/(\w+)(?:\/([^/]*))?(?:\/([^/]*))?/), inApp = Boolean(m && PAGES[m[1]]);
-  if (inApp && !key) { const k = store.all[0]; if (k) try { await enter(k.key); } catch (e) { if (e.code === 'key') store.all = store.all.filter((x) => x.key !== k.key); toast(e.message, true); } }
-  const on = inApp && key; $('#landing').hidden = on; $('#app').hidden = !on;
+  if (inApp && !key) { const l = me.companies || [], last = localStorage.getItem('evenbooks-last'), k = (l.find((c) => c.id === last) || (last === '' && store.all[0] ? null : l[0]))?.id || store.all[0]?.key; if (k) try { await enter(k); } catch (e) { if (e.code === 'key') store.all = store.all.filter((x) => x.key !== k); toast(e.message, true); } }
+  const on = inApp && key; for (const e of $$('[data-when]')) e.hidden = e.dataset.when !== (me.person ? 'in' : me.google ? 'out' : 'keys'); $('#landing').hidden = on; $('#app').hidden = !on;
   if (!on) { document.title = 'Evenbooks: open-source accounting'; return; }
   const now = m[1], nav = [['home', 'Overview'], ['invoices', 'Invoices'], ['bills', 'Bills'], ['bank', 'Bank'], ['journal', 'Journal'], ['reports', 'Reports'], ['accounts', 'Accounts'], ['settings', 'Settings']];
   if (!$('.side')) put($('#app'), html`<nav class="side" aria-label="Main"></nav><main tabindex="-1"></main>`);
@@ -244,4 +271,13 @@ addEventListener('hashchange', () => { if (dlg.open) dlg.close(); render(); });
 
 const pad = () => { const [a, b, c] = ['#p1', '#p2', '#p3'].map((i) => units($(i).value)), s = $('#stamp'), d = a + b - c, bad = Number.isNaN(d); $('#pd').textContent = bad ? '' : show(a + b); $('#pc').textContent = bad ? '' : show(c); s.className = bad || d ? 'no' : ''; s.textContent = bad ? 'Refused: that is not an amount.' : d ? `Refused: off by ${show(Math.abs(d))}. Nothing was written.` : 'Balanced. This one can be posted.'; };
 $('#pad').oninput = pad; $('#pad').onsubmit = (e) => e.preventDefault(); pad();
-render();
+
+const SAID = { google_indisponivel: 'Google sign-in is not available on this server', acesso_negado: 'You closed the Google screen, so nothing changed', sessao_expirada: 'The sign-in took too long. Try again', falha_login: 'Google did not confirm the sign-in. Try again', email_nao_verificado: 'Google has not verified this email address' };
+async function boot() {
+  const no = new URLSearchParams(location.search).get('erro'), after = sessionStorage.getItem('after'); sessionStorage.removeItem('after');
+  if (no) history.replaceState(null, '', location.pathname + location.hash);
+  await loadMe(); await render();
+  if (no) toast(SAID[no] || SAID.falha_login, true);
+  else if (after && me.person) await act(() => (after.startsWith('eb_') ? keep(after) : me.companies.length ? (location.hash = '#/home') : ACTS.signin()));
+}
+boot();

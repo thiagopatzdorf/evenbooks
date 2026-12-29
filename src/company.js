@@ -1,11 +1,14 @@
-// Companies and keys. A key belongs to one company and has one role; only its hash is stored.
+// Companies and who gets in. A key belongs to one company and has one role; only its hash is stored. A person signs in with
+// Google and may have many companies (people.js).
 import { date, exponent, id, refuse, sha256, text } from './money.js';
 import { CHART } from './ledger.js';
 import { demoBooks } from './demo.js';
+import { authPerson, stPerson } from './people.js';
 
 const PER_DAY = 20;
 const newKey = () => `eb_${[...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
-export async function auth(env, key, now) {
+export async function auth(env, key, now, person) {
+  if (person && /^co_/.test(key || '')) return authPerson(env, person, key, now);
   if (!/^eb_[0-9a-f]{48}$/.test(key || '')) return null;
   const k = await env.DB.prepare('SELECT k.id kid, k.role, k.name kname, o.* FROM keys k JOIN orgs o ON o.id = k.org WHERE k.hash = ? AND o.closing = 0').bind(await sha256(key)).first();
   if (!k) return null;
@@ -22,13 +25,13 @@ export async function companyCreate(env, a, d) {
     const day = Math.floor(d.now / 86400000), u = await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT (day, who) DO UPDATE SET n = n + 1 RETURNING n').bind(day, d.who).first();
     if (Number(u.n) > PER_DAY) refuse('limit', `up to ${PER_DAY} new companies per day from the same network`, 429);
   }
-  const org = { id: id('co'), name, currency, exp: exponent(currency), fy_month: fy, locked: '', next_invoice: 1001 }, k = await stKey(env.DB, org.id, 'owner', 'Owner', d.now);
+  const org = { id: id('co'), name, currency, exp: exponent(currency), fy_month: fy, locked: '', next_invoice: 1001 }, p = d.person, k = p ? { st: stPerson(env.DB, org.id, p, 'owner', d.now) } : await stKey(env.DB, org.id, 'owner', 'Owner', d.now);
   await env.DB.batch([env.DB.prepare('INSERT INTO orgs (id, name, currency, exp, fy_month, demo, created) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(org.id, name, currency, org.exp, fy, Number(demo), d.now), k.st,
     env.DB.prepare("INSERT INTO accounts (org, code, name, type, detail) SELECT ?1, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(?2)").bind(org.id, JSON.stringify(CHART))]);
-  if (demo) await demoBooks({ db: env.DB, org, key: { name: 'Owner', role: 'owner' }, now: d.now, req: {} });
-  return { key: k.key, company: show(org), ...(demo ? { note: 'Sample data. Demo companies are deleted after 7 days.' } : { note: 'Save this key: it is the only way into these books and it is not stored anywhere.' }) };
+  if (demo) await demoBooks({ db: env.DB, org, key: { name: p?.name || 'Owner', role: 'owner' }, now: d.now, req: {} });
+  return { ...(p ? {} : { key: k.key }), company: show(org), ...(demo ? { note: 'Sample data. Demo companies are deleted after 7 days.' } : p ? {} : { note: 'Save this key: it is the only way into these books and it is not stored anywhere.' }) };
 }
-const show = (o) => ({ id: o.id, name: o.name, currency: o.currency, fiscal_year_start_month: o.fy_month, locked_through: o.locked || null, ...(o.demo ? { demo: true } : {}) });
+export const show = (o) => ({ id: o.id, name: o.name, currency: o.currency, fiscal_year_start_month: o.fy_month, locked_through: o.locked || null, ...(o.demo ? { demo: true } : {}) });
 export const companyGet = async (c) => ({ company: show(c.org), key: { name: c.key.name, role: c.key.role } });
 export async function companyUpdate(c, a) {
   const o = { ...c.org };
@@ -40,7 +43,7 @@ export async function companyUpdate(c, a) {
 }
 export async function wipe(db, org) {
   await db.batch([db.prepare('UPDATE orgs SET closing = 1 WHERE id = ?').bind(org),
-    ...['reconciliations', 'payees', 'bank_lines', 'payments', 'doc_lines', 'docs', 'lines', 'entries', 'balances', 'taxes', 'contacts', 'accounts', 'keys'].map((t) => db.prepare(`DELETE FROM ${t} WHERE org = ?`).bind(org)), db.prepare('DELETE FROM orgs WHERE id = ?').bind(org)]);
+    ...['reconciliations', 'payees', 'bank_lines', 'payments', 'doc_lines', 'docs', 'lines', 'entries', 'balances', 'taxes', 'contacts', 'accounts', 'keys', 'people'].map((t) => db.prepare(`DELETE FROM ${t} WHERE org = ?`).bind(org)), db.prepare('DELETE FROM orgs WHERE id = ?').bind(org)]);
 }
 export async function companyDelete(c, a) {
   if (a.confirm !== c.org.name) refuse('confirm', `to delete everything for good, send confirm with the exact company name: "${c.org.name}"`, 409);
